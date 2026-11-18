@@ -1,0 +1,13 @@
+{
+  "name": "draw-maker-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate-baseline": "node generate-baseline.mjs",
+    "compare-baseline": "node compare-baseline.mjs",
+    "clean": "node clean.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest"
+  }
+}

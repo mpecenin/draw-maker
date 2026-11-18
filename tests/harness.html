@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>DrawMaker test harness</title>
+    <!--
+        Query string (set by helpers.js):
+          fabric=<url>    Fabric.js (UMD build) to load
+          src=<folder>    DrawMaker source folder, relative to the project root
+          opts=<json>     options passed to new drawmaker.DrawMaker(host, opts)
+    -->
+    <script>
+        (function () {
+            const q = new URLSearchParams(location.search);
+            const src = q.get("src"), fabricUrl = q.get("fabric");
+            if (!src || !fabricUrl) throw new Error("harness.html needs the fabric and src query parameters (set by helpers.js)");
+            if (/^[\/\\]|:|(^|[\/\\])\.\.([\/\\]|$)/.test(src)) throw new Error("invalid src folder: " + src);
+            const base = "../" + src.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+            [fabricUrl, base + "draw-maker.js"].forEach(s => document.write('<script src="' + s + '"><\/script>'));
+        })();
+    </script>
+</head>
+
+<body>
+    <div id="host"></div>
+    <script>
+        (function () {
+            const q = new URLSearchParams(location.search);
+            new drawmaker.DrawMaker(document.getElementById("host"), JSON.parse(q.get("opts") || "{}"));
+
+            const loadImage = url => new Promise((res, rej) => { const img = new Image(); img.onload = () => res(img); img.onerror = rej; img.src = url; });
+            const pixels = (img, w, h) => {
+                const el = document.createElement("canvas");
+                el.width = w; el.height = h;
+                const ctx = el.getContext("2d");
+                ctx.drawImage(img, 0, 0);
+                return ctx.getImageData(0, 0, w, h).data;
+            };
+
+            const H = window.H = {
+                fabricVersion: fabric.version,
+                maker() { return document.getElementById("host").drawmaker; },
+                ctrl() { return H.maker()._controller; },
+                canvas() { return H.maker().canvas; },
+
+                // Waits pending async work (promises / image loads) and a couple of frames.
+                async settle(ms) {
+                    await new Promise(r => setTimeout(r, ms || 50));
+                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                },
+
+                async waitBg() {
+                    for (let k = 0; k < 100 && !H.canvas().backgroundImage; k++) await new Promise(r => setTimeout(r, 20));
+                    await H.settle(100);
+                },
+
+                // Works with the legacy loadJSON (sync, Fabric loads in a callback) and the current one (async).
+                async loadJSON(json) {
+                    await H.maker().loadJSON(json);
+                    const expected = json ? ((typeof json === "string" ? JSON.parse(json) : json).objects || []).length : 0;
+                    for (let k = 0; k < 100 && H.canvas().getObjects().length !== expected; k++) await new Promise(r => setTimeout(r, 20));
+                    const loaded = H.canvas().getObjects().length;
+                    if (loaded !== expected) throw new Error(`loadJSON did not load the objects: ${loaded}/${expected}`);
+                    await H.settle(100);
+                },
+
+                select(indices) {
+                    const c = H.canvas();
+                    const objs = indices.map(k => c.getObjects()[k]);
+                    c.discardActiveObject();
+                    if (objs.length === 1) c.setActiveObject(objs[0]);
+                    else c.setActiveObject(new fabric.ActiveSelection(objs, { canvas: c }));
+                    c.requestRenderAll();
+                },
+
+                // The image DrawMaker produces: the whole canvas (background image included) at zoom 1,
+                // with nothing selected.
+                image() {
+                    const c = H.canvas();
+                    c.discardActiveObject();
+                    c.renderAll();
+                    return c.toDataURL({ format: "png", multiplier: 1 });
+                },
+
+                // Compares the current image with a reference PNG (data URL). Colors are compared
+                // premultiplied by alpha. A "strong" pixel differs by >= 64 in some channel. It is a
+                // "mismatch" unless
+                //   - its value in each image is explained by the other image around it (every channel
+                //     within the [min, max] +-32 of the other image's 3x3 neighbourhood): antialiasing,
+                //     edges moved by up to 1px; or
+                //   - both images are the same (< 48 in every channel) after a 3x3 box blur: the same
+                //     paint spread differently over neighbouring pixels (Fabric 5 draws a 2px stroke as
+                //     64/191/191/64 where Fabric 7 draws 255/255).
+                // A different color, a missing or extra stroke, or text wrapped differently are
+                // mismatches. Also returns a diff image (mismatches in red, other strong pixels in
+                // orange, over the faded reference).
+                async pixelDiff(refURL) {
+                    const curURL = H.image();
+                    const [ref, cur] = await Promise.all([loadImage(refURL), loadImage(curURL)]);
+                    if (ref.width !== cur.width || ref.height !== cur.height)
+                        return { sizeMismatch: [ref.width, ref.height, cur.width, cur.height], image: curURL };
+                    const w = ref.width, h = ref.height;
+                    const pm = d => {
+                        const out = new Float32Array(d.length);
+                        for (let k = 0; k < d.length; k += 4) {
+                            const a = d[k + 3] / 255;
+                            out[k] = d[k] * a; out[k + 1] = d[k + 1] * a; out[k + 2] = d[k + 2] * a; out[k + 3] = d[k + 3];
+                        }
+                        return out;
+                    };
+                    const refData = pixels(ref, w, h);
+                    const A = pm(refData), B = pm(pixels(cur, w, h));
+                    // value of pixel k of P lies within the range of the 3x3 neighbourhood of (x, y) in D
+                    const explained = (P, D, k, x, y) => {
+                        for (let ch = 0; ch < 4; ch++) {
+                            let mn = Infinity, mx = -Infinity;
+                            for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++)
+                                for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+                                    const v = D[(yy * w + xx) * 4 + ch]; if (v < mn) mn = v; if (v > mx) mx = v;
+                                }
+                            if (P[k + ch] < mn - 32 || P[k + ch] > mx + 32) return false;
+                        }
+                        return true;
+                    };
+                    const blur = D => {
+                        const out = new Float32Array(D.length);
+                        for (let y = 0; y < h; y++)
+                            for (let x = 0; x < w; x++)
+                                for (let ch = 0; ch < 4; ch++) {
+                                    let s = 0;
+                                    for (let yy = y - 1; yy <= y + 1; yy++)
+                                        for (let xx = x - 1; xx <= x + 1; xx++)
+                                            if (yy >= 0 && yy < h && xx >= 0 && xx < w) s += D[(yy * w + xx) * 4 + ch];
+                                    out[(y * w + x) * 4 + ch] = s / 9;
+                                }
+                        return out;
+                    };
+                    const bA = blur(A), bB = blur(B);
+                    const sameBlurred = k => {
+                        for (let ch = 0; ch < 4; ch++) if (Math.abs(bA[k + ch] - bB[k + ch]) >= 48) return false;
+                        return true;
+                    };
+                    const diffEl = document.createElement("canvas");
+                    diffEl.width = w; diffEl.height = h;
+                    const dctx = diffEl.getContext("2d");
+                    const out = dctx.createImageData(w, h);
+                    let strong = 0, mismatch = 0, maxDelta = 0;
+                    for (let y = 0; y < h; y++) {
+                        for (let x = 0; x < w; x++) {
+                            const k = (y * w + x) * 4;
+                            let d = 0;
+                            for (let ch = 0; ch < 4; ch++) d = Math.max(d, Math.abs(A[k + ch] - B[k + ch]));
+                            if (d > maxDelta) maxDelta = d;
+                            const gray = 255 - (255 - (refData[k] + refData[k + 1] + refData[k + 2]) / 3) * (refData[k + 3] / 255) / 4;
+                            out.data[k] = out.data[k + 1] = out.data[k + 2] = gray; out.data[k + 3] = 255;
+                            if (d >= 64) {
+                                strong++;
+                                const bad = !(explained(A, B, k, x, y) && explained(B, A, k, x, y)) && !sameBlurred(k);
+                                if (bad) mismatch++;
+                                out.data[k] = 255; out.data[k + 1] = bad ? 0 : 160; out.data[k + 2] = 0;
+                            }
+                        }
+                    }
+                    dctx.putImageData(out, 0, 0);
+                    return { strong, mismatch, maxDelta: Math.round(maxDelta), image: curURL, diff: diffEl.toDataURL("image/png") };
+                },
+
+                // ---- helpers used only to build the drawings (mouse targets) ----------------------
+                // A painted pixel of object k (viewport coordinates), nearest to its centre.
+                grabPoint(k) {
+                    const c = H.canvas(), o = c.getObjects()[k];
+                    const el = document.createElement("canvas");
+                    el.width = Math.round(c.width); el.height = Math.round(c.height);
+                    const ctx = el.getContext("2d");
+                    ctx.setTransform(...c.viewportTransform);
+                    const cache = o.objectCaching;
+                    o.objectCaching = false;
+                    try { o.render(ctx); } finally { o.objectCaching = cache; }
+                    const data = ctx.getImageData(0, 0, el.width, el.height).data;
+                    const ctr = fabric.util.transformPoint(o.getCenterPoint(), c.viewportTransform);
+                    let best = null, bestD = Infinity;
+                    for (let y = 1; y < el.height - 1; y++) {
+                        for (let x = 1; x < el.width - 1; x++) {
+                            if (data[(y * el.width + x) * 4 + 3] < 200) continue;
+                            const d = (x - ctr.x) ** 2 + (y - ctr.y) ** 2;
+                            if (d < bestD) { bestD = d; best = [x + 0.5, y + 0.5]; }
+                        }
+                    }
+                    return best;
+                },
+                controlPoint(name) {
+                    const a = H.canvas().getActiveObject();
+                    a.setCoords();
+                    const p = a.oCoords[name];
+                    return [p.x, p.y];
+                },
+                activeCenter() {
+                    const c = H.canvas(), a = c.getActiveObject();
+                    const p = fabric.util.transformPoint(a.getCenterPoint(), c.viewportTransform);
+                    return [p.x, p.y];
+                },
+            };
+            window.__ready = true;
+        })();
+    </script>
+</body>
+
+</html>

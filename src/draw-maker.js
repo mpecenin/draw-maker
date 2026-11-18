@@ -7,6 +7,15 @@
 
     let ns = owner.drawmaker || (owner.drawmaker = {});
 
+    let tt = function (key) {
+        let value = ns.textTranslation && ns.textTranslation[key];
+        return value || key;
+    }
+
+    // Fabric 7 changed the default object origin to center/center; DrawMaker relies on the classic left/top origin.
+    fabric.FabricObject.ownDefaults.originX = "left";
+    fabric.FabricObject.ownDefaults.originY = "top";
+
     ns.DrawMaker = class {
 
         constructor(container, options) {
@@ -31,8 +40,9 @@
             return this._controller.isEmpty();
         }
 
-        loadJSON(json) {
-            this._controller.loadJSON(json);
+        async loadJSON(json) {
+            // Fabric 6+ loads JSON asynchronously; resolves only after the objects are on the canvas.
+            await this._controller.loadJSON(json);
         }
 
         toJSON() {
@@ -47,11 +57,6 @@
             return this._controller.reset(options);
         }
 
-    }
-
-    let tt = function (key) {
-        let value = ns.textTranslation && ns.textTranslation[key];
-        return value || key;
     }
 
     let DrawMakerController = class {
@@ -74,15 +79,15 @@
         _loadOptions(options) {
             options = options || {};
 
-            this.width = (options.width > 0) ? options.width : 400;
-            this.height = (options.height > 0) ? options.height : 400;
+            this.width = (Number(options.width) > 0) ? Number(options.width) : 400;
+            this.height = (Number(options.height) > 0) ? Number(options.height) : 400;
             this.backgroundImage = options.backgroundImage || null;
 
             this.fill = String(options.fill).startsWith("#") ? options.fill.toLowerCase() : null;
             this.stroke = String(options.stroke).startsWith("#") ? options.stroke.toLowerCase() : this._DEFAULT_COLOR;
-            this.strokeWidth = (options.strokeWidth >= 0) ? options.strokeWidth : this._DEFAULT_STROKE_WIDTH;
+            this.strokeWidth = (Number(options.strokeWidth) >= 0) ? Number(options.strokeWidth) : this._DEFAULT_STROKE_WIDTH;
             this.strokeDashArray = (Array.isArray(options.strokeDashArray) && options.strokeDashArray.length > 0) ? options.strokeDashArray : null;
-            this.opacity = (options.opacity > 0) ? options.opacity : 1;
+            this.opacity = (Number(options.opacity) > 0) ? Number(options.opacity) : 1;
         }
 
         _loadTemplate() {
@@ -449,6 +454,9 @@
                 targetFindTolerance: 15,
                 preserveObjectStacking: true,
                 svgViewportTransformation: false,
+                fireRightClick: false,
+                fireMiddleClick: false,
+                stopContextMenu: true,
             });
 
             this._setBackgroundImage();
@@ -552,23 +560,23 @@
 
             this._attachListener(".dm-menu [data-dm-operation='bringForwards']", this._eventType("mousedown", "touchstart", "pointerdown"), (listener, event) => {
                 this.getSelectedObjects().forEach(obj => {
-                    this.canvas.bringForward(obj);
+                    this.canvas.bringObjectForward(obj);
                 });
             });
             this._attachListener(".dm-menu [data-dm-operation='sendBackwards']", this._eventType("mousedown", "touchstart", "pointerdown"), (listener, event) => {
                 this.getSelectedObjects().forEach(obj => {
-                    this.canvas.sendBackwards(obj);
+                    this.canvas.sendObjectBackwards(obj);
                 });
             });
 
             this._attachListener(".dm-menu [data-dm-operation='bringToFront']", this._eventType("mousedown", "touchstart", "pointerdown"), (listener, event) => {
                 this.getSelectedObjects().forEach(obj => {
-                    this.canvas.bringToFront(obj);
+                    this.canvas.bringObjectToFront(obj);
                 });
             });
             this._attachListener(".dm-menu [data-dm-operation='sendToBack']", this._eventType("mousedown", "touchstart", "pointerdown"), (listener, event) => {
                 this.getSelectedObjects().forEach(obj => {
-                    this.canvas.sendToBack(obj);
+                    this.canvas.sendObjectToBack(obj);
                 });
             });
 
@@ -604,22 +612,23 @@
                 return;
             let uri = this.backgroundImage.toString();
             let options = { excludeFromExport: true, scaleX: 1, scaleY: 1 };
-            this.canvas.setBackgroundImage(uri, () => {
-                if (!this.canvas.backgroundImage)
-                    return;
-                let image = this.canvas.backgroundImage;
-                image.scaleToWidth(this.canvas.getWidth(), true);
-                if (image.getScaledHeight() > this.canvas.getHeight()) {
-                    image.scaleToHeight(this.canvas.getHeight(), true);
+            // Fabric 6+ removed canvas.setBackgroundImage(url, callback); images load via Promise.
+            return fabric.FabricImage.fromURL(uri, {}, options).then(image => {
+                this.canvas.backgroundImage = image;
+                image.scaleToWidth(this.canvas.width);
+                if (image.getScaledHeight() > this.canvas.height) {
+                    image.scaleToHeight(this.canvas.height);
                 }
                 this.canvas.requestRenderAll();
-            }, options);
+            });
         }
 
         _eventType(mouseType, touchType, pointerType) {
-            if ((fabric.window && "onpointerdown" in fabric.window) || (fabric.document && "onpointerdown" in fabric.document))
+            let win = fabric.getFabricWindow();
+            let doc = fabric.getFabricDocument();
+            if ((win && "onpointerdown" in win) || (doc && "onpointerdown" in doc))
                 return pointerType;
-            if ((fabric.window && "ontouchstart" in fabric.window) || (fabric.document && "ontouchstart" in fabric.document))
+            if ((win && "ontouchstart" in win) || (doc && "ontouchstart" in doc))
                 return touchType;
             return mouseType;
         }
@@ -783,14 +792,15 @@
             let active = this.canvas.getActiveObject();
             if (!active)
                 return;
-            active.clone(cloned => {
+            // Fabric 6+: clone() returns a Promise instead of using a callback.
+            return active.clone(["drawmaker"]).then(cloned => {
                 this.canvas.discardActiveObject();
                 cloned.set({
                     left: cloned.left + 10,
                     top: cloned.top + 10,
                     evented: true
                 });
-                if (cloned.type === "activeSelection") {
+                if (cloned instanceof fabric.ActiveSelection) {
                     cloned.canvas = this.canvas;
                     cloned.forEachObject(obj => {
                         this.canvas.add(obj);
@@ -801,7 +811,7 @@
                 }
                 this.canvas.setActiveObject(cloned);
                 this.canvas.requestRenderAll();
-            }, ["drawmaker"]);
+            });
         }
 
         _onGetProperty(property) {
@@ -857,7 +867,11 @@
 
         loadJSON(json) {
             this.clear();
-            this.canvas.loadFromJSON(json, () => {
+            if (!json) {
+                return Promise.resolve();
+            }
+            // Fabric 6+: loadFromJSON() returns a Promise instead of using a callback.
+            return this.canvas.loadFromJSON(json).then(() => {
                 this._setBackgroundImage();
                 this.canvas.requestRenderAll();
             });
@@ -865,7 +879,8 @@
 
         toJSON() {
             this._resetZoom();
-            return JSON.stringify(this.canvas.toJSON(["drawmaker"]));
+            // Fabric 6+: canvas.toJSON() no longer accepts extra properties; toObject() does.
+            return JSON.stringify(this.canvas.toObject(["drawmaker"]));
         }
 
         toSVG() {
@@ -966,7 +981,7 @@
         }
 
         _position(options) {
-            let pointer = this.dm.canvas.getPointer(options.e);
+            let pointer = this.dm.canvas.getScenePoint(options.e);
             if (!this._startX || !this._startY) {
                 this._startX = pointer.x;
                 this._startY = pointer.y;
@@ -1099,7 +1114,7 @@
         }
 
         _position(options) {
-            let pointer = this.dm.canvas.getPointer(options.e);
+            let pointer = this.dm.canvas.getScenePoint(options.e);
             if (!this._startX || !this._startY) {
                 this._startX = pointer.x;
                 this._startY = pointer.y;
@@ -1273,7 +1288,11 @@
                 });
             }
             // Update the group and objects bounding box, as needed.
-            obj.addWithUpdate();
+            // Fabric 6+ removed addWithUpdate().
+            let items = obj.removeAll();
+            obj.set({ angle: 0, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, flipX: false, flipY: false });
+            obj.add(...items);
+            obj.setCoords();
             this.dm.canvas.requestRenderAll();
         }
 
@@ -1373,7 +1392,7 @@
         }
 
         start(options) {
-            let pointer = this.dm.canvas.getPointer(options.e);
+            let pointer = this.dm.canvas.getScenePoint(options.e);
             this._shape = new fabric.Textbox("Text...", {
                 drawmaker: { type: this.type },
                 originX: "center",
@@ -1397,7 +1416,7 @@
         }
 
         update(options) {
-            let pointer = this.dm.canvas.getPointer(options.e);
+            let pointer = this.dm.canvas.getScenePoint(options.e);
             this._shape.set("left", pointer.x);
             this._shape.set("top", pointer.y);
             this._shape.setCoords();
