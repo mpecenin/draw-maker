@@ -22,15 +22,15 @@ Fabric.js (UMD build, global `fabric`):
 * `loadJSON()` is `async` since the migration to Fabric 7, so to wait for completion, use `await maker.loadJSON(json)`.
 
 ## Tests
-Each case in [tests/cases.js](tests/cases.js) is a drawing built through the UI (Playwright with the installed Google Chrome).
+Each case in [tests/cases.js](tests/cases.js) builds a drawing mostly through the UI (Playwright).
 ```
 cd tests
 npm install
-npm run generate-baseline   # legacy DrawMaker: saves each drawing (toJSON) and its image in baseline/
-npm run compare-baseline    # current DrawMaker: loads each saved drawing (loadJSON), saves and reloads it (toJSON), and compares the images
+npm run generate-baseline   # legacy DrawMaker: saves each drawing (toJSON), reloads it, and saves its image in baseline/
+npm run compare-baseline    # current DrawMaker: loads each saved drawing (loadJSON), saves and reloads it, and compares the images
 npm run clean               # removes everything generated or downloaded (baseline/, results/, node_modules/...)
 ```
 * The baseline is generated from [legacy/draw-maker.js](legacy/draw-maker.js) with Fabric.js 5.5.2.
-* `compare-baseline` uses `src` with the latest Fabric.js.
+* `compare-baseline` uses the current `src` with the latest Fabric.js.
 * Both accept `-- --src=<folder> --fabric=<url>`.
 * Differences are written to `results/<ID>.diff.png`.
