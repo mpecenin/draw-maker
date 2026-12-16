@@ -760,7 +760,7 @@
         }
 
         _onZoomIn() {
-            if (this.canvas.getZoom() === this._MAX_ZOOM) {
+            if (this.canvas.getZoom() >= this._MAX_ZOOM) {
                 return false;
             }
             this.canvas.discardActiveObject();
@@ -774,7 +774,7 @@
         }
 
         _onZoomOut() {
-            if (this.canvas.getZoom() === this._MIN_ZOOM) {
+            if (this.canvas.getZoom() <= this._MIN_ZOOM) {
                 return false;
             }
             let zoom = Math.max(this.canvas.getZoom() - this._ZOOM_SHIFT_FACTOR, this._MIN_ZOOM);
@@ -1174,11 +1174,11 @@
             let factor = 6;
             let size = Math.round(factor + (strokeWidth * (factor / 2.0)));
             return (strokeWidth > 0) ? size : 0;
-        };
+        }
 
         _arrowAngle(x1, y1, x2, y2) {
             return this.roundFloat((Math.atan2((y2 - y1), (x2 - x1)) * (180 / Math.PI)) + 90);
-        };
+        }
 
         _position(options) {
             let pos = super._position(options);

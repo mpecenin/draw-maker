@@ -95,13 +95,13 @@
         }
 
         function onReset() {
+            onClear();
             let options = resetOptions[++resetIndex % resetOptions.length];
             document.getElementById("maker-container").drawmaker.reset(options);
             let svgContainer = document.getElementById("svg-container");
             svgContainer.style.width = options.width + "px";
             svgContainer.style.height = options.height + "px";
             svgContainer.style.backgroundImage = "url('" + options.backgroundImage + "')";
-            onClear();
         }
     </script>
 </head>
