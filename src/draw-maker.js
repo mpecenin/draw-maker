@@ -32,8 +32,8 @@
             container.drawmaker = this;
         }
 
-        clear() {
-            this._controller.clear();
+        async clear() {
+            await this._controller.clear();
         }
 
         isEmpty() {
@@ -53,8 +53,8 @@
             return this._controller.toSVG();
         }
 
-        reset(options) {
-            return this._controller.reset(options);
+        async reset(options) {
+            await this._controller.reset(options);
         }
 
     }
@@ -607,20 +607,23 @@
 
         }
 
-        _setBackgroundImage() {
+        async _setBackgroundImage() {
             if (!this.backgroundImage)
                 return;
             let uri = this.backgroundImage.toString();
             let options = { excludeFromExport: true, scaleX: 1, scaleY: 1 };
             // Fabric 6+ removed canvas.setBackgroundImage(url, callback); images load via Promise.
-            return fabric.FabricImage.fromURL(uri, {}, options).then(image => {
-                this.canvas.backgroundImage = image;
-                image.scaleToWidth(this.canvas.width);
-                if (image.getScaledHeight() > this.canvas.height) {
-                    image.scaleToHeight(this.canvas.height);
-                }
-                this.canvas.requestRenderAll();
-            });
+            let image = await fabric.FabricImage.fromURL(uri, {}, options);
+            // Discard image if current backgroundImage was changed while loading.
+            if (!image || !this.backgroundImage || this.backgroundImage.toString() !== uri) {
+                return;
+            }
+            image.scaleToWidth(this.width);
+            if (image.getScaledHeight() > this.height) {
+                image.scaleToHeight(this.height);
+            }
+            this.canvas.backgroundImage = image;
+            this.canvas.requestRenderAll();
         }
 
         _eventType(mouseType, touchType, pointerType) {
@@ -855,26 +858,27 @@
             }
         }
 
-        clear() {
+        async clear() {
             this.canvas.clear();
             this._resetZoom();
-            this._setBackgroundImage();
+            await this._setBackgroundImage();
         }
 
         isEmpty() {
             return this.canvas.getObjects().length <= 0;
         }
 
-        loadJSON(json) {
-            this.clear();
+        async loadJSON(json) {
             if (!json) {
-                return Promise.resolve();
+                await this.clear();
+                return;
             }
+            this.canvas.clear();
+            this._resetZoom();
             // Fabric 6+: loadFromJSON() returns a Promise instead of using a callback.
-            return this.canvas.loadFromJSON(json).then(() => {
-                this._setBackgroundImage();
-                this.canvas.requestRenderAll();
-            });
+            await this.canvas.loadFromJSON(json);
+            await this._setBackgroundImage();
+            this.canvas.requestRenderAll();
         }
 
         toJSON() {
@@ -888,9 +892,9 @@
             return this.canvas.toSVG({ suppressPreamble: true });
         }
 
-        reset(options) {
+        async reset(options) {
             this._loadOptions(options);
-            this.clear();
+            await this.clear();
         }
 
     }

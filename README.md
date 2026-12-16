@@ -19,7 +19,7 @@ Fabric.js (UMD build, global `fabric`):
 </script>
 ```
 * DrawMaker sets the global Fabric default origin back to `left`/`top` (Fabric 7 changed to `center`/`center`).
-* `loadJSON()` is `async` since the migration to Fabric 7, so to wait for completion, use `await maker.loadJSON(json)`.
+* `loadJSON()`, `clear()`, and `reset()` are `async` since the migration to Fabric 7; use `await` to wait for completion.
 
 ## Tests
 Each case in [tests/cases.js](tests/cases.js) builds a drawing mostly through the UI (Playwright).
