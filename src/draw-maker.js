@@ -22,7 +22,7 @@
             this._controller = null; // Private access (#controller).
             this.canvas = null; // Direct access to Fabric Canvas API.
 
-            if (!container instanceof HTMLElement) {
+            if (!(container instanceof HTMLElement)) {
                 throw new TypeError("Parameter container must be an instance of a host HTML element.");
             }
 
@@ -83,8 +83,8 @@
             this.height = (Number(options.height) > 0) ? Number(options.height) : 400;
             this.backgroundImage = options.backgroundImage || null;
 
-            this.fill = String(options.fill).startsWith("#") ? options.fill.toLowerCase() : null;
-            this.stroke = String(options.stroke).startsWith("#") ? options.stroke.toLowerCase() : this._DEFAULT_COLOR;
+            this.fill = (String(options.fill).startsWith("#")) ? String(options.fill).toLowerCase() : null;
+            this.stroke = (String(options.stroke).startsWith("#")) ? String(options.stroke).toLowerCase() : this._DEFAULT_COLOR;
             this.strokeWidth = (Number(options.strokeWidth) >= 0) ? Number(options.strokeWidth) : this._DEFAULT_STROKE_WIDTH;
             this.strokeDashArray = (Array.isArray(options.strokeDashArray) && options.strokeDashArray.length > 0) ? options.strokeDashArray : null;
             this.opacity = (Number(options.opacity) > 0) ? Number(options.opacity) : 1;
@@ -974,15 +974,15 @@
             super(dm);            
             this.type = "RectMaker";
             this.props = ["fill", "stroke", "strokeWidth", "strokeDashArray", "opacity"];
-            this._startX = 0;
-            this._startY = 0;
+            this._startX = null;
+            this._startY = null;
             this._shape = null;
             this._attached = false;    
         }
 
         _position(options) {
             let pointer = this.dm.canvas.getScenePoint(options.e);
-            if (!this._startX || !this._startY) {
+            if (this._startX === null || this._startY === null) {
                 this._startX = pointer.x;
                 this._startY = pointer.y;
             }
@@ -1107,15 +1107,15 @@
             super(dm);
             this.type = "LineMaker";
             this.props = ["stroke", "strokeWidth", "strokeDashArray", "opacity"];
-            this._startX = 0;
-            this._startY = 0;
+            this._startX = null;
+            this._startY = null;
             this._shape = null;
             this._attached = false;
         }
 
         _position(options) {
             let pointer = this.dm.canvas.getScenePoint(options.e);
-            if (!this._startX || !this._startY) {
+            if (this._startX === null || this._startY === null) {
                 this._startX = pointer.x;
                 this._startY = pointer.y;
             }

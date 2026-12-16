@@ -10,8 +10,11 @@
         }
 
         connectedCallback() {
-            let options = this._loadOptions();
-            new ns.DrawMaker(this, options);
+            let container = this;
+            if (!container.drawmaker) {
+                let options = this._loadOptions();
+                let maker = new ns.DrawMaker(container, options);
+            }
         }
 
         _loadOptions() {
