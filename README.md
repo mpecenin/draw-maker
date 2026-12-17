@@ -26,6 +26,7 @@ Each case in [tests/cases.js](tests/cases.js) builds a drawing mostly through th
 ```
 cd tests
 npm install
+npx playwright install --with-deps chromium
 npm run generate-baseline   # legacy DrawMaker: saves each drawing (toJSON), reloads it, and saves its image in baseline/
 npm run compare-baseline    # current DrawMaker: loads each saved drawing (loadJSON), saves and reloads it, and compares the images
 npm run clean               # removes everything generated or downloaded (baseline/, results/, node_modules/...)

@@ -1,5 +1,4 @@
-// Removes everything that is generated or downloaded again: npm run clean
-// Afterwards, run npm install and npm run generate-baseline before the next compare-baseline.
+// Removes everything that can be generated or downloaded again: npm run clean
 import fs from "node:fs";
 import path from "node:path";
 

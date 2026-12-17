@@ -2,11 +2,6 @@
 // menu) through harness.html (window.H).
 import { TEST_DEFAULTS, BASELINE_DEFAULTS, MAKE_BASELINE } from "./run-options.mjs";
 
-export const BG_CAR = "../samples/assets/images/car-engine.jpg";
-export const BG_MOTO = "../samples/assets/images/motorcycle-engine.jpg";
-
-// Value of a color button in the property modals.
-export const q = (color) => JSON.stringify(color);
 export const ZIGZAG = [[40, 60], [80, 120], [120, 60], [160, 120], [200, 60], [240, 120]];
 
 const DROPDOWN_OPS = ["bringForwards", "sendBackwards", "bringToFront", "sendToBack"];
@@ -19,8 +14,6 @@ export class T {
     }
 
     async open(opts = {}) {
-        // Fabric.js and DrawMaker source folder chosen in compare-baseline.mjs / generate-baseline.mjs (the defaults
-        // when Playwright is run directly).
         const defaults = MAKE_BASELINE ? BASELINE_DEFAULTS : TEST_DEFAULTS;
         const query = new URLSearchParams({
             opts: JSON.stringify(opts),
@@ -80,12 +73,12 @@ export class T {
     }
 
     // ---- canvas mouse ---------------------------------------------------------------------
-    async drag(x1, y1, x2, y2, { button = "left", steps = 8 } = {}) {
+    async drag(x1, y1, x2, y2, { steps = 8 } = {}) {
         const b = await this.box();
         await this.page.mouse.move(b.x + x1, b.y + y1);
-        await this.page.mouse.down({ button });
+        await this.page.mouse.down();
         await this.page.mouse.move(b.x + x2, b.y + y2, { steps });
-        await this.page.mouse.up({ button });
+        await this.page.mouse.up();
         await this.settle();
     }
 
@@ -98,9 +91,9 @@ export class T {
         await this.settle();
     }
 
-    async click(x, y, opts) {
+    async click(x, y) {
         const b = await this.box();
-        await this.page.mouse.click(b.x + x, b.y + y, opts);
+        await this.page.mouse.click(b.x + x, b.y + y);
         await this.settle();
     }
 
@@ -111,18 +104,14 @@ export class T {
 
     // ---- state ------------------------------------------------------------------------------
     eval(fn, arg) { return this.page.evaluate(fn, arg); }
-    settle(ms) { return this.page.evaluate(ms => H.settle(ms), ms); }
-    select(indices) { return this.page.evaluate(ix => H.select(ix), indices); }
-    discard() { return this.page.evaluate(() => { H.canvas().discardActiveObject(); H.canvas().requestRenderAll(); }); }
-    // drawmaker.toJSON() (it also resets the zoom).
-    toJSON() { return this.page.evaluate(() => H.maker().toJSON()); }
-    // await drawmaker.loadJSON(json), waiting until the objects are on the canvas.
-    loadJSON(json) { return this.page.evaluate(j => H.loadJSON(j), json); }
-    // PNG data URL of the canvas (see harness.html#image).
-    image() { return this.page.evaluate(() => H.image()); }
+    settle(ms) { return this.eval(ms => H.settle(ms), ms); }
+    select(indices) { return this.eval(ix => H.select(ix), indices); }
+    discard() { return this.eval(() => { H.canvas().discardActiveObject(); H.canvas().requestRenderAll(); }); }
+    toJSON() { return this.eval(() => H.maker().toJSON()); } // resets zoom
+    loadJSON(json) { return this.eval(j => H.loadJSON(j), json); }
+    image() { return this.eval(() => H.image()); }
 
     // ---- object manipulation with the mouse / keyboard -------------------------------------------
-    // A painted pixel of object k, nearest to its centre (viewport coordinates).
     grab(k) { return this.eval(k => H.grabPoint(k), k); }
 
     async move(k, dx, dy) {
@@ -165,8 +154,10 @@ export class T {
         await this.select([k]);
         const [x, y] = await this.grab(k);
         await this.click(x, y);
-        const editing = await this.eval(k => !!H.canvas().getObjects()[k].isEditing, k);
-        if (!editing) await this.eval(k => { const o = H.canvas().getObjects()[k]; H.canvas().setActiveObject(o); o.enterEditing(); }, k);
+        await this.eval(k => {
+            const o = H.canvas().getObjects()[k];
+            if (!o.isEditing) { H.canvas().setActiveObject(o); o.enterEditing(); }
+        }, k);
         await this.page.keyboard.press("Control+A");
         const lines = text.split("\n");
         for (let n = 0; n < lines.length; n++) {

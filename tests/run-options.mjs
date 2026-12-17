@@ -1,30 +1,22 @@
-// Shared by generate-baseline.mjs and compare-baseline.mjs: the folders, the options of a run, the
-// Fabric.js download and the Playwright run. Optional arguments (after `--` in npm run):
-//   --src=<folder>   DrawMaker source folder, relative to the project root
-//   --fabric=<url>   Fabric.js UMD build
-// Fabric.js is downloaded once per run to results/fabric.js (served by server.mjs); the choices reach the
-// test workers in DM_FABRIC_URL and DM_SRC (see helpers.js).
+// Shared by generate-baseline.mjs and compare-baseline.mjs: run options, Fabric.js download, and Playwright.
+// Choices reach test workers via DM_FABRIC_URL and DM_SRC (see helpers.js).
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { spawnSync } from "node:child_process";
 import { chromium } from "@playwright/test";
 
-// The baseline is made by the legacy DrawMaker on Fabric.js 5.5.2; the comparison runs the current one.
 export const BASELINE_DEFAULTS = { fabricUrl: "https://cdn.jsdelivr.net/npm/fabric@5.5.2/dist/fabric.min.js", srcPath: "legacy" };
 export const TEST_DEFAULTS = { fabricUrl: "https://cdn.jsdelivr.net/npm/fabric/dist/index.js", srcPath: "src" };
 
 const TESTS_DIR = import.meta.dirname;
 const PROJECT_ROOT = path.resolve(TESTS_DIR, "..");
-// Saved baseline: the documents and images produced by the legacy DrawMaker.
 export const BASELINE_DIR = path.join(TESTS_DIR, "baseline");
-// Output of the last run (cleared at its start).
 export const RESULTS_DIR = path.join(TESTS_DIR, "results");
-// Set by generate-baseline.mjs for the test workers.
 export const MAKE_BASELINE = process.env.DM_MAKE_BASELINE === "1";
 
 // A refusal with a message for the user (no stack trace).
-export class Abort extends Error { }
+class Abort extends Error { }
 export const abort = msg => { throw new Abort(msg); };
 
 export function getRunOptions(defaults) {
@@ -52,8 +44,7 @@ export async function prepareFabric(fabricUrl) {
     const file = path.join(RESULTS_DIR, "fabric.js");
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
 
-    // Loads it in a blank page and reads fabric.version.
-    const browser = await chromium.launch({ channel: "chrome" });
+    const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
         await page.addScriptTag({ path: file }).catch(e => abort(`the downloaded Fabric.js failed to load: ${e.message}`));
@@ -65,7 +56,6 @@ export async function prepareFabric(fabricUrl) {
     }
 }
 
-// Runs every case with Playwright; returns its exit code.
 export function runPlaywright({ srcPath }, extraEnv = {}) {
     const cli = path.join(TESTS_DIR, "node_modules", "@playwright", "test", "cli.js");
     const run = spawnSync(process.execPath, [cli, "test"], {

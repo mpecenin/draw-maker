@@ -1,9 +1,5 @@
-// Generates the baseline with the legacy DrawMaker:
+// Generates the baseline in tests/baseline/ (overwriting only when every case passes):
 //   npm run generate-baseline [-- --src=<folder> --fabric=<url>]     (defaults: legacy + Fabric.js 5.5.2)
-// Every case builds its drawing with the UI and saves <ID>.json (drawmaker.toJSON()) and <ID>.png (the
-// image the legacy DrawMaker produces when it loads that document). npm run compare-baseline then loads
-// the documents into the current DrawMaker and compares the images. The baseline is not versioned: it is
-// always regenerated from legacy/draw-maker.js, replacing the previous one only when every case passes.
 import fs from "node:fs";
 import path from "node:path";
 import { cases } from "./cases.js";
@@ -26,7 +22,7 @@ await runMain(async () => {
     fs.mkdirSync(BASELINE_DIR, { recursive: true });
     for (const f of files) fs.copyFileSync(path.join(RESULTS_DIR, f), path.join(BASELINE_DIR, f));
     const manifest = {
-        description: `Documents (<ID>.json, drawmaker.toJSON()) of the ${ids.length} DrawMaker test cases, built with the UI by ${opts.srcPath}/draw-maker.js on Fabric.js ${version} in Google Chrome, and the images (<ID>.png) it produces when it loads them. Later versions must load each document to the same image.`,
+        description: `Documents (<ID>.json, drawmaker.toJSON()) of the ${ids.length} DrawMaker test cases, built with the UI by ${opts.srcPath}/draw-maker.js on Fabric.js ${version} in Chromium, and the images (<ID>.png) it produces when it loads them. Later versions must load each document to the same image.`,
         source: `${opts.srcPath}/draw-maker.js + Fabric.js ${version}`,
         fabricUrl: opts.fabricUrl,
         generatedAt: new Date().toISOString(),

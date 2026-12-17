@@ -29,6 +29,7 @@
             const q = new URLSearchParams(location.search);
             new drawmaker.DrawMaker(document.getElementById("host"), JSON.parse(q.get("opts") || "{}"));
 
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
             const loadImage = url => new Promise((res, rej) => { const img = new Image(); img.onload = () => res(img); img.onerror = rej; img.src = url; });
             const pixels = (img, w, h) => {
                 const el = document.createElement("canvas");
@@ -39,19 +40,18 @@
             };
 
             const H = window.H = {
-                fabricVersion: fabric.version,
                 maker() { return document.getElementById("host").drawmaker; },
                 ctrl() { return H.maker()._controller; },
                 canvas() { return H.maker().canvas; },
 
                 // Waits pending async work (promises / image loads) and a couple of frames.
                 async settle(ms) {
-                    await new Promise(r => setTimeout(r, ms || 50));
+                    await sleep(ms || 50);
                     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
                 },
 
                 async waitBg() {
-                    for (let k = 0; k < 100 && !H.canvas().backgroundImage; k++) await new Promise(r => setTimeout(r, 20));
+                    for (let k = 0; k < 100 && !H.canvas().backgroundImage; k++) await sleep(20);
                     await H.settle(100);
                 },
 
@@ -59,7 +59,7 @@
                 async loadJSON(json) {
                     await H.maker().loadJSON(json);
                     const expected = json ? ((typeof json === "string" ? JSON.parse(json) : json).objects || []).length : 0;
-                    for (let k = 0; k < 100 && H.canvas().getObjects().length !== expected; k++) await new Promise(r => setTimeout(r, 20));
+                    for (let k = 0; k < 100 && H.canvas().getObjects().length !== expected; k++) await sleep(20);
                     const loaded = H.canvas().getObjects().length;
                     if (loaded !== expected) throw new Error(`loadJSON did not load the objects: ${loaded}/${expected}`);
                     await H.settle(100);
@@ -74,8 +74,8 @@
                     c.requestRenderAll();
                 },
 
-                // The image DrawMaker produces: the whole canvas (background image included) at zoom 1,
-                // with nothing selected.
+                // The image DrawMaker produces: the whole canvas (background image included), with nothing
+                // selected (expects zoom 1, as left by loadJSON / toJSON).
                 image() {
                     const c = H.canvas();
                     c.discardActiveObject();
@@ -83,18 +83,11 @@
                     return c.toDataURL({ format: "png", multiplier: 1 });
                 },
 
-                // Compares the current image with a reference PNG (data URL). Colors are compared
-                // premultiplied by alpha. A "strong" pixel differs by >= 64 in some channel. It is a
-                // "mismatch" unless
-                //   - its value in each image is explained by the other image around it (every channel
-                //     within the [min, max] +-32 of the other image's 3x3 neighbourhood): antialiasing,
-                //     edges moved by up to 1px; or
-                //   - both images are the same (< 48 in every channel) after a 3x3 box blur: the same
-                //     paint spread differently over neighbouring pixels (Fabric 5 draws a 2px stroke as
-                //     64/191/191/64 where Fabric 7 draws 255/255).
-                // A different color, a missing or extra stroke, or text wrapped differently are
-                // mismatches. Also returns a diff image (mismatches in red, other strong pixels in
-                // orange, over the faded reference).
+                // Compares the current image with a reference PNG (premultiplied alpha). A "strong" pixel
+                // differs by >= 64 in some channel; it counts as a "mismatch" unless every channel is
+                // within the other image's 3x3 neighbourhood +-32 (antialiasing / 1px edge shift) or
+                // within < 48 after a 3x3 box blur (different stroke AA spread, e.g. Fabric 5 vs 7).
+                // Returns counts plus a diff image (mismatches red, other strong pixels orange).
                 async pixelDiff(refURL) {
                     const curURL = H.image();
                     const [ref, cur] = await Promise.all([loadImage(refURL), loadImage(curURL)]);
@@ -111,7 +104,6 @@
                     };
                     const refData = pixels(ref, w, h);
                     const A = pm(refData), B = pm(pixels(cur, w, h));
-                    // value of pixel k of P lies within the range of the 3x3 neighbourhood of (x, y) in D
                     const explained = (P, D, k, x, y) => {
                         for (let ch = 0; ch < 4; ch++) {
                             let mn = Infinity, mx = -Infinity;
@@ -123,22 +115,16 @@
                         }
                         return true;
                     };
-                    const blur = D => {
-                        const out = new Float32Array(D.length);
-                        for (let y = 0; y < h; y++)
-                            for (let x = 0; x < w; x++)
-                                for (let ch = 0; ch < 4; ch++) {
-                                    let s = 0;
-                                    for (let yy = y - 1; yy <= y + 1; yy++)
-                                        for (let xx = x - 1; xx <= x + 1; xx++)
-                                            if (yy >= 0 && yy < h && xx >= 0 && xx < w) s += D[(yy * w + xx) * 4 + ch];
-                                    out[(y * w + x) * 4 + ch] = s / 9;
+                    const sameBlurred = (x, y) => {
+                        for (let ch = 0; ch < 4; ch++) {
+                            let diff = 0;
+                            for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++)
+                                for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+                                    const i = (yy * w + xx) * 4 + ch;
+                                    diff += A[i] - B[i];
                                 }
-                        return out;
-                    };
-                    const bA = blur(A), bB = blur(B);
-                    const sameBlurred = k => {
-                        for (let ch = 0; ch < 4; ch++) if (Math.abs(bA[k + ch] - bB[k + ch]) >= 48) return false;
+                            if (Math.abs(diff) / 9 >= 48) return false;
+                        }
                         return true;
                     };
                     const diffEl = document.createElement("canvas");
@@ -156,7 +142,7 @@
                             out.data[k] = out.data[k + 1] = out.data[k + 2] = gray; out.data[k + 3] = 255;
                             if (d >= 64) {
                                 strong++;
-                                const bad = !(explained(A, B, k, x, y) && explained(B, A, k, x, y)) && !sameBlurred(k);
+                                const bad = !(explained(A, B, k, x, y) && explained(B, A, k, x, y)) && !sameBlurred(x, y);
                                 if (bad) mismatch++;
                                 out.data[k] = 255; out.data[k + 1] = bad ? 0 : 160; out.data[k + 2] = 0;
                             }
